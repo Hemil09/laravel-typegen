@@ -12,12 +12,31 @@ use Illuminate\Support\Facades\Schema;
 use PhpParser\Node\Expr;
 use PhpParser\Node\Expr\Array_;
 use PhpParser\Node\Expr\ArrowFunction;
+use PhpParser\Node\Expr\BinaryOp\BooleanAnd;
+use PhpParser\Node\Expr\BinaryOp\BooleanOr;
+use PhpParser\Node\Expr\BinaryOp\Coalesce;
+use PhpParser\Node\Expr\BinaryOp\Concat;
+use PhpParser\Node\Expr\BinaryOp\Equal;
+use PhpParser\Node\Expr\BinaryOp\Greater;
+use PhpParser\Node\Expr\BinaryOp\GreaterOrEqual;
+use PhpParser\Node\Expr\BinaryOp\Identical;
+use PhpParser\Node\Expr\BinaryOp\NotEqual;
+use PhpParser\Node\Expr\BinaryOp\NotIdentical;
+use PhpParser\Node\Expr\BinaryOp\Smaller;
+use PhpParser\Node\Expr\BinaryOp\SmallerOrEqual;
+use PhpParser\Node\Expr\BooleanNot;
+use PhpParser\Node\Expr\Cast\Array_ as ArrayCast;
+use PhpParser\Node\Expr\Cast\Bool_ as BoolCast;
+use PhpParser\Node\Expr\Cast\Double as DoubleCast;
+use PhpParser\Node\Expr\Cast\Int_ as IntCast;
+use PhpParser\Node\Expr\Cast\String_ as StringCast;
 use PhpParser\Node\Expr\Closure;
 use PhpParser\Node\Expr\ConstFetch;
 use PhpParser\Node\Expr\MethodCall;
 use PhpParser\Node\Expr\New_;
 use PhpParser\Node\Expr\PropertyFetch;
 use PhpParser\Node\Expr\StaticCall;
+use PhpParser\Node\Expr\Ternary;
 use PhpParser\Node\Expr\Variable;
 use PhpParser\Node\Identifier;
 use PhpParser\Node\Name;
@@ -225,6 +244,33 @@ class ResourceGenerator
             return $this->inferPropertyTypeFromModel($expr->name->toString(), $reflectionClass);
         }
 
+        // $this->resource->prop
+        if ($expr instanceof PropertyFetch
+            && $expr->var instanceof PropertyFetch
+            && $expr->var->var instanceof Variable
+            && $expr->var->var->name === 'this'
+            && $expr->var->name instanceof Identifier
+            && $expr->var->name->toString() === 'resource'
+            && $expr->name instanceof Identifier
+        ) {
+            return $this->inferPropertyTypeFromModel($expr->name->toString(), $reflectionClass);
+        }
+
+        // $this->resource->method(...)
+        if ($expr instanceof MethodCall
+            && $expr->var instanceof PropertyFetch
+            && $expr->var->var instanceof Variable
+            && $expr->var->var->name === 'this'
+            && $expr->var->name instanceof Identifier
+            && $expr->var->name->toString() === 'resource'
+            && $expr->name instanceof Identifier
+        ) {
+            $modelClass = $this->guessModelClass($reflectionClass);
+            if ($modelClass && class_exists($modelClass)) {
+                return $this->inferMethodReturnType($modelClass, $expr->name->toString());
+            }
+        }
+
         if ($expr instanceof MethodCall && $expr->var instanceof Variable && $expr->var->name === 'this' && $expr->name instanceof Identifier) {
             $methodName = $expr->name->toString();
             if ($methodName === 'when' && isset($expr->args[1])) {
@@ -276,6 +322,75 @@ class ResourceGenerator
 
                 return 'any';
             }
+
+            // Custom helper method on the Resource itself or underlying Model
+            $resourceMethodType = $this->inferMethodReturnType($reflectionClass->getName(), $methodName);
+            if ($resourceMethodType !== 'any') {
+                return $resourceMethodType;
+            }
+
+            $modelClass = $this->guessModelClass($reflectionClass);
+            if ($modelClass && class_exists($modelClass)) {
+                return $this->inferMethodReturnType($modelClass, $methodName);
+            }
+        }
+
+        if ($expr instanceof Ternary) {
+            $left = $expr->if instanceof Expr
+                ? $this->inferTypeFromExpr($expr->if, $reflectionClass)
+                : $this->stripNullFromUnion($this->inferTypeFromExpr($expr->cond, $reflectionClass));
+            $right = $this->inferTypeFromExpr($expr->else, $reflectionClass);
+
+            return $this->mergeUnionTypes([$left, $right]);
+        }
+
+        if ($expr instanceof Coalesce) {
+            $left = $this->stripNullFromUnion($this->inferTypeFromExpr($expr->left, $reflectionClass));
+            $right = $this->inferTypeFromExpr($expr->right, $reflectionClass);
+
+            return $this->mergeUnionTypes([$left, $right]);
+        }
+
+        if ($expr instanceof Array_) {
+            $nested = $this->parseArrayNode($expr, $reflectionClass);
+            if ($nested !== []) {
+                $props = [];
+                foreach ($nested as $k => $v) {
+                    $props[] = "{$k}: {$v}";
+                }
+
+                return '{ '.implode('; ', $props).' }';
+            }
+
+            return 'unknown[]';
+        }
+
+        if ($expr instanceof IntCast || $expr instanceof DoubleCast) {
+            return 'number';
+        }
+
+        if ($expr instanceof StringCast || $expr instanceof Concat) {
+            return 'string';
+        }
+
+        if ($expr instanceof BoolCast
+            || $expr instanceof BooleanNot
+            || $expr instanceof BooleanAnd
+            || $expr instanceof BooleanOr
+            || $expr instanceof Identical
+            || $expr instanceof NotIdentical
+            || $expr instanceof Equal
+            || $expr instanceof NotEqual
+            || $expr instanceof Greater
+            || $expr instanceof GreaterOrEqual
+            || $expr instanceof Smaller
+            || $expr instanceof SmallerOrEqual
+        ) {
+            return 'boolean';
+        }
+
+        if ($expr instanceof ArrayCast) {
+            return 'unknown[]';
         }
 
         if ($expr instanceof String_) {
@@ -412,5 +527,65 @@ class ResourceGenerator
         }
 
         return null;
+    }
+
+    protected function inferMethodReturnType(string $className, string $methodName): string
+    {
+        if (! method_exists($className, $methodName)) {
+            return 'any';
+        }
+
+        try {
+            $rm = new \ReflectionMethod($className, $methodName);
+            $rt = $rm->getReturnType();
+
+            if ($rt instanceof \ReflectionNamedType) {
+                $mapped = TypeMapperHelper::parsePhpDocType($rt->getName());
+
+                return $rt->allowsNull() && ! str_contains($mapped, 'null') ? "{$mapped} | null" : $mapped;
+            }
+
+            if ($rt instanceof \ReflectionUnionType) {
+                $parts = [];
+                foreach ($rt->getTypes() as $subType) {
+                    if ($subType instanceof \ReflectionNamedType) {
+                        $parts[] = TypeMapperHelper::parsePhpDocType($subType->getName());
+                    }
+                }
+
+                return $this->mergeUnionTypes($parts);
+            }
+        } catch (\Throwable) {
+        }
+
+        return 'any';
+    }
+
+    protected function stripNullFromUnion(string $type): string
+    {
+        $parts = array_filter(
+            array_map(trim(...), explode('|', $type)),
+            fn (string $p): bool => $p !== '' && $p !== 'null',
+        );
+
+        return $parts !== [] ? implode(' | ', array_unique($parts)) : 'any';
+    }
+
+    /** @param array<string> $types */
+    protected function mergeUnionTypes(array $types): string
+    {
+        $parts = [];
+        foreach ($types as $type) {
+            foreach (explode('|', $type) as $part) {
+                $trimmed = trim($part);
+                if ($trimmed !== '') {
+                    $parts[] = $trimmed;
+                }
+            }
+        }
+
+        $unique = array_values(array_unique($parts));
+
+        return $unique !== [] ? implode(' | ', $unique) : 'any';
     }
 }

@@ -110,3 +110,58 @@ jobs:
 
       - name: Execute tests
         run: vendor/bin/pest
+
+  typecheck:
+    runs-on: ubuntu-latest
+    needs: [pint, phpstan, rector]
+    name: TypeScript Output Check (tsc)
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: 8.4
+          coverage: none
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Composer dependencies
+        run: composer update --prefer-dist --no-interaction
+
+      - name: Install TypeScript & Zod
+        run: |
+          mkdir -p /tmp/typegen-tsc
+          npm --prefix /tmp/typegen-tsc install --no-save typescript zod
+
+      - name: Generate fixture TypeScript & run tsc --noEmit
+        run: |
+          php -r '
+            require "vendor/autoload.php";
+            $tc = new class("typecheck") extends Hemilrajput\TypeGen\Tests\TestCase {
+              public function bootForTypecheck(): void { $this->setUp(); }
+            };
+            $tc->bootForTypecheck();
+            $config = config("typegen");
+            $config["output"]["zod"] = true;
+            $mapper = new Hemilrajput\TypeGen\Mappers\CastTypeMapper();
+            $resolver = new Hemilrajput\TypeGen\Relations\RelationResolver(new Hemilrajput\TypeGen\Relations\RelationDetector(), $mapper);
+            $enumGen = new Hemilrajput\TypeGen\Generators\EnumGenerator($config);
+            $reqGen = new Hemilrajput\TypeGen\Generators\FormRequestGenerator(new Hemilrajput\TypeGen\Mappers\RuleToTypeMapper(), new Hemilrajput\TypeGen\Mappers\RuleTree(), $config);
+            $modelGen = new Hemilrajput\TypeGen\Generators\ModelGenerator($mapper, $resolver, $config);
+            $parts = [
+              "import { z } from \"zod\";",
+              "export type Relation<T> = T;",
+              $enumGen->generate(Hemilrajput\TypeGen\Tests\Fixtures\Enums\PostStatus::class),
+              $reqGen->generate(Hemilrajput\TypeGen\Tests\Fixtures\Requests\StorePostRequest::class),
+              $modelGen->generate(Hemilrajput\TypeGen\Tests\Fixtures\Models\Profile::class)["block"],
+              $modelGen->generate(Hemilrajput\TypeGen\Tests\Fixtures\Models\Post::class)["block"],
+              $modelGen->generate(Hemilrajput\TypeGen\Tests\Fixtures\Models\User::class)["block"],
+            ];
+            file_put_contents("/tmp/typegen-tsc/generated.ts", implode("\n\n", $parts) . "\n");
+          '
+          /tmp/typegen-tsc/node_modules/.bin/tsc --noEmit --strict --skipLibCheck --moduleResolution bundler --target ES2022 /tmp/typegen-tsc/generated.ts

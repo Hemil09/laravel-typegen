@@ -155,7 +155,7 @@ export interface Profile { /* ... */ }
 
 Relations are always emitted as **optional** (`?`) because they're only present when eager-loaded. This matches runtime reality.
 
-### Polymorphic relations
+### Polymorphic, Pivot & Aggregate Relations
 
 `MorphTo` is auto-supported when you register a morph map:
 
@@ -174,7 +174,17 @@ export interface Comment {
 }
 ```
 
-Without a morph map, emits `unknown | null` with a comment.
+Without a morph map, emits `unknown | null`.
+
+`BelongsToMany` / `MorphToMany` relations with `withPivot()`, `withTimestamps()`, or `->as('membership')` emit pivot intersection types, non-nullable `BelongsTo` foreign keys emit `T` instead of `T | null`, and `withCount` / `withExists` / `withSum` virtual attributes are supported via `#[TypeScript(withCount: [...], withExists: [...], withSum: [...])]` or `Model::$withCount`:
+
+```ts
+export interface User {
+  roles?: Relation<(Role & { pivot: { assigned_by: string | null; created_at: string | null; updated_at: string | null } })[]>;
+  roles_count?: number;
+  roles_exists?: boolean;
+}
+```
 
 ---
 
@@ -183,7 +193,7 @@ Without a morph map, emits `unknown | null` with a comment.
 - [x] **v2.3.1**: AST Resource extraction, DB-less CI fallback (`--skip-db-check`), Ziggy route typing.
 - [x] **v2.3.2**: Release process hardening (gated tag CI), security policy, metadata consistency, and `.gitattributes`.
 - [x] **v2.4.0**: Required/nullable decoupling fix, sandboxed FormRequest evaluation & AST static extraction fallback, inferred Zod payload types (`z.infer`).
-- [ ] **v2.5.0**: Eloquent relationship depth (pivot table typing for BelongsToMany, withCount/withExists virtual attributes, BelongsTo nullability resolution).
+- [x] **v2.5.0**: Eloquent relationship depth (pivot table typing for `BelongsToMany`/`MorphToMany`, `withCount`/`withExists`/`withSum` virtual attributes, `BelongsTo` non-null FK resolution).
 - [ ] **v3.0.0-rc.1 / v3.0.0**: Minimum PHP 8.3, Laravel 12/13 baseline, opt-in/auto-detected Ziggy vs Wayfinder interop, frozen public API.
 
 ## Configuration

@@ -219,7 +219,7 @@ class GenerateCommand extends Command
         $modelBlocks = [];
         if ($models !== []) {
             $relationDetector = new RelationDetector;
-            $relationResolver = new RelationResolver($relationDetector);
+            $relationResolver = new RelationResolver($relationDetector, $castTypeMapper);
             $modelGenerator = new ModelGenerator($castTypeMapper, $relationResolver, $config);
 
             // BFS queue with cycle detection

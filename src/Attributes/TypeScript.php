@@ -17,5 +17,11 @@ final class TypeScript
         /** @var array<string> */
         public array $ignore = [],
         public ?string $model = null,
+        /** @var array<string> */
+        public array $withCount = [],
+        /** @var array<string> */
+        public array $withExists = [],
+        /** @var array<string> */
+        public array $withSum = [],
     ) {}
 }

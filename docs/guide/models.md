@@ -98,3 +98,49 @@ export interface Comment {
 }
 ```
 If no morph map is registered, the relation defaults to `unknown | null`.
+
+### BelongsTo Nullability
+
+When inspecting a live database schema, `BelongsTo` relations check whether the underlying foreign key column is nullable:
+- Nullable foreign key (or DB-less fallback) → `Relation<User | null>`
+- Non-nullable foreign key → `Relation<User>`
+
+### Pivot Table Typing (`BelongsToMany` / `MorphToMany`)
+
+Relations using `->withPivot(...)`, `->withTimestamps()`, or custom pivot accessors (`->as('membership')`) automatically emit pivot intersection types resolved from custom `Pivot` model casts or the pivot table schema:
+
+```php
+public function roles(): BelongsToMany
+{
+    return $this->belongsToMany(Role::class)
+        ->withPivot('assigned_by', 'is_primary')
+        ->withTimestamps();
+}
+```
+
+Generates:
+```typescript
+roles?: Relation<(Role & { pivot: { assigned_by: string | null; is_primary: boolean; created_at: string | null; updated_at: string | null } })[]>;
+```
+
+### Virtual Aggregate Attributes (`withCount`, `withExists`, `withSum`)
+
+Declare virtual aggregate attributes on `#[TypeScript]` (supports Laravel `'relation as alias'` and `'relation:column'` syntax) or via `Model::$withCount`:
+
+```php
+#[TypeScript(
+    includeRelations: ['roles'],
+    withCount: ['roles', 'roles as active_roles_count'],
+    withExists: ['roles'],
+    withSum: ['roles:priority'],
+)]
+class User extends Model {}
+```
+
+Generates optional fields:
+```typescript
+roles_count?: number;
+active_roles_count?: number;
+roles_exists?: boolean;
+roles_sum_priority?: number | null;
+```

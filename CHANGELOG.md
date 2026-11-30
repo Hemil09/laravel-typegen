@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Pivot Table Typing (`BelongsToMany` / `MorphToMany`)**: Automatically resolves `withPivot()`, `withTimestamps()`, and custom `->as(...)` pivot accessors from custom `Pivot` casts or database schema into `(Model & { pivot: { ... } })[]`.
+- **Virtual Aggregate Attributes**: Added `withCount`, `withExists`, and `withSum` support to `#[TypeScript]` (and `Model::$withCount`), including `'relation as alias'` and `'relation:column'` syntax.
+- **Non-Nullable `BelongsTo` Resolution**: `BelongsTo` relations now inspect the foreign key column's `nullable` state in the database schema and omit `| null` when non-nullable.
+- **CI TypeScript Check (`tsc --noEmit`)**: Added a `typecheck` job to `.github/workflows/tests.yml` that compiles generated fixture TypeScript and Zod schemas under `--strict`.
+
 ## [2.4.1] - 2026-11-26
 
 ### Added

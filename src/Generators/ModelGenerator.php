@@ -33,6 +33,7 @@ class ModelGenerator
         $name = $this->resolveName($reflectionClass);
         $fields = $this->collectFields($instance, $reflectionClass, $ignore);
         $relationResult = $this->collectRelations($reflectionClass, $modelClass, $ignore);
+        $virtualFields = $this->collectVirtualAggregates($instance, $reflectionClass, $ignore);
 
         $allLines = [];
         foreach ($fields as $field => $type) {
@@ -44,6 +45,9 @@ class ModelGenerator
             }
         }
         foreach ($relationResult['fields'] as $field => $type) {
+            $allLines[] = "  {$field}?: {$type};";
+        }
+        foreach ($virtualFields as $field => $type) {
             $allLines[] = "  {$field}?: {$type};";
         }
 
@@ -383,13 +387,96 @@ class ModelGenerator
         $shortName = $this->formatModelName(class_basename($resolved['related']));
 
         if ($resolved['kind'] === 'collection') {
-            $type = "{$shortName}[]";
+            $pivot = $resolved['pivot'] ?? null;
+            if ($pivot !== null && $pivot['columns'] !== []) {
+                $pivotProps = [];
+                foreach ($pivot['columns'] as $col => $colType) {
+                    $pivotProps[] = "{$col}: {$colType}";
+                }
+                $pivotBody = implode('; ', $pivotProps);
+                $type = "({$shortName} & { {$pivot['accessor']}: { {$pivotBody} } })[]";
+            } else {
+                $type = "{$shortName}[]";
+            }
 
             return $wrap ? "Relation<{$type}>" : $type;
         }
 
-        $type = "{$shortName} | null";
+        $nullable = $resolved['nullable'] ?? true;
+        $type = $nullable ? "{$shortName} | null" : $shortName;
 
         return $wrap ? "Relation<{$type}>" : $type;
+    }
+
+    /** @return array<string,string> */
+    protected function collectVirtualAggregates(Model $model, ReflectionClass $reflectionClass, array $ignore = []): array
+    {
+        $attr = $reflectionClass->getAttributes(TypeScript::class)[0] ?? null;
+        $attrInstance = $attr?->newInstance();
+
+        $withCount = $attrInstance->withCount ?? [];
+        $withExists = $attrInstance->withExists ?? [];
+        $withSum = $attrInstance->withSum ?? [];
+
+        if ($reflectionClass->hasProperty('withCount')) {
+            $prop = $reflectionClass->getProperty('withCount');
+            $modelWithCount = $prop->getValue($model);
+            if (is_array($modelWithCount)) {
+                $withCount = array_values(array_unique([...$withCount, ...$modelWithCount]));
+            }
+        }
+
+        $fields = [];
+
+        foreach ($withCount as $entry) {
+            $field = $this->resolveAggregateFieldName((string) $entry, 'count');
+            if (! in_array($field, $ignore, true)) {
+                $fields[$field] = 'number';
+            }
+        }
+
+        foreach ($withExists as $entry) {
+            $field = $this->resolveAggregateFieldName((string) $entry, 'exists');
+            if (! in_array($field, $ignore, true)) {
+                $fields[$field] = 'boolean';
+            }
+        }
+
+        foreach ($withSum as $key => $entry) {
+            $field = $this->resolveSumFieldName($key, (string) $entry);
+            if ($field !== null && ! in_array($field, $ignore, true)) {
+                $fields[$field] = 'number | null';
+            }
+        }
+
+        return $fields;
+    }
+
+    protected function resolveAggregateFieldName(string $entry, string $suffix): string
+    {
+        if (preg_match('/^(.+?)\s+as\s+(\w+)$/i', trim($entry), $matches)) {
+            return $matches[2];
+        }
+
+        return Str::snake(trim($entry))."_{$suffix}";
+    }
+
+    protected function resolveSumFieldName(int|string $key, string $entry): ?string
+    {
+        if (preg_match('/^(.+?)\s+as\s+(\w+)$/i', trim($entry), $matches)) {
+            return $matches[2];
+        }
+
+        if (is_string($key)) {
+            return Str::snake(trim($key)).'_sum_'.Str::snake(trim($entry));
+        }
+
+        if (str_contains($entry, ':')) {
+            [$relation, $column] = explode(':', $entry, 2);
+
+            return Str::snake(trim($relation)).'_sum_'.Str::snake(trim($column));
+        }
+
+        return null;
     }
 }

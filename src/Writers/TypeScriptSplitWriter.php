@@ -86,7 +86,8 @@ class TypeScriptSplitWriter
         $typeOnly = (bool) ($this->config['output']['type_only_imports'] ?? false);
         $zodEnabled = (bool) ($this->config['output']['zod'] ?? false);
         $importPrefix = $typeOnly ? 'import type' : 'import';
-        $typeMap = [];
+        $entries = [];
+        $byName = [];
 
         foreach ($blocks as $block) {
             if (($block['category'] ?? '') === 'Imports') {
@@ -95,32 +96,40 @@ class TypeScriptSplitWriter
 
             if (preg_match('/export\s+(?:interface|type|enum)\s+(\w+)/', (string) $block['content'], $match)) {
                 $typeName = $match[1];
-                $typeMap[$typeName] = [
-                    'category' => $block['category'],
-                    'content' => $block['content'],
+                $category = (string) $block['category'];
+                $key = "{$category}/{$typeName}";
+
+                $entries[$key] = [
+                    'name' => $typeName,
+                    'category' => $category,
+                    'content' => (string) $block['content'],
                 ];
+                $byName[$typeName][$category] = $key;
             }
         }
 
         $categories = [];
         $files = [];
 
-        foreach ($typeMap as $typeName => $info) {
+        foreach ($entries as $myKey => $info) {
             $myCat = $info['category'];
+            $typeName = $info['name'];
             $myContent = $info['content'];
+            $searchable = $this->stripNonTypeTokens($myContent);
 
             $imports = [];
-            if ($zodEnabled && preg_match('/\bz\./', (string) $myContent)) {
+            if ($zodEnabled && preg_match('/\bz\./', $searchable)) {
                 $imports[] = "import { z } from 'zod';";
             }
 
-            foreach ($typeMap as $otherType => $otherInfo) {
-                if ($otherType === $typeName) {
+            foreach ($byName as $otherType => $catKeys) {
+                $targetKey = $this->resolveTargetKey($otherType, $myCat, $myKey, $catKeys);
+                if ($targetKey === null) {
                     continue;
                 }
 
-                if (preg_match('/(?:[:<|&(,]\s*(?:readonly\s+)?|extends\s+|implements\s+|type\s+\w+\s*=\s*)\b'.preg_quote($otherType, '/').'\b/', (string) $myContent)) {
-                    $otherCat = $otherInfo['category'];
+                if (preg_match('/\b'.preg_quote($otherType, '/').'\b/', $searchable)) {
+                    $otherCat = $entries[$targetKey]['category'];
                     $from = $myCat === $otherCat ? "./{$otherType}" : "../{$otherCat}/{$otherType}";
                     $imports[] = "{$importPrefix} { {$otherType} } from '{$from}';";
                 }
@@ -153,5 +162,46 @@ class TypeScriptSplitWriter
         $files['index.ts'] = implode("\n", $rootLines)."\n";
 
         return $files;
+    }
+
+    /**
+     * Strip comments, string literals, and object property keys so identifier matching only sees type positions.
+     */
+    protected function stripNonTypeTokens(string $content): string
+    {
+        $stripped = preg_replace([
+            '/\/\*[\s\S]*?\*\//',
+            '/\/\/[^\n]*/',
+            '/\'(?:\\\\.|[^\'\\\\])*\'/',
+            '/"(?:\\\\.|[^"\\\\])*"/',
+            '/^\s*(?:readonly\s+)?[a-zA-Z_$][\w$]*\??\s*:/m',
+        ], ' ', $content);
+
+        return $stripped ?? $content;
+    }
+
+    /**
+     * @param  array<string, string>  $catKeys
+     */
+    protected function resolveTargetKey(string $otherType, string $myCat, string $myKey, array $catKeys): ?string
+    {
+        if (isset($catKeys[$myCat]) && $catKeys[$myCat] !== $myKey) {
+            return $catKeys[$myCat];
+        }
+
+        $preference = ['Models', 'Enums', 'Resources', 'Requests', 'Support'];
+        foreach ($preference as $preferredCat) {
+            if (isset($catKeys[$preferredCat]) && $catKeys[$preferredCat] !== $myKey) {
+                return $catKeys[$preferredCat];
+            }
+        }
+
+        foreach ($catKeys as $key) {
+            if ($key !== $myKey) {
+                return $key;
+            }
+        }
+
+        return null;
     }
 }

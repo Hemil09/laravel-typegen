@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Support\Facades\Schema;
 use Throwable;
 
+/** @internal */
 class RelationResolver
 {
     public function __construct(

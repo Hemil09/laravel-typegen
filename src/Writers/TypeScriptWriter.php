@@ -4,6 +4,7 @@ namespace Hemilrajput\TypeGen\Writers;
 
 use Hemilrajput\TypeGen\Support\TypeMapperHelper;
 
+/** @internal */
 class TypeScriptWriter
 {
     public function __construct(protected array $config) {}

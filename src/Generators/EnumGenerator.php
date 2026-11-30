@@ -5,6 +5,7 @@ namespace Hemilrajput\TypeGen\Generators;
 use Hemilrajput\TypeGen\Attributes\TypeScript;
 use ReflectionEnum;
 
+/** @internal */
 class EnumGenerator
 {
     public function __construct(protected array $config) {}

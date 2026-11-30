@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Database\Eloquent\Relations\MorphToMany;
 use ReflectionMethod;
 
+/** @internal */
 class RelationDetector
 {
     /** Relation types that return collections (many records). */

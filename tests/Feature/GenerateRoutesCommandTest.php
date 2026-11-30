@@ -62,3 +62,24 @@ it('infers route parameter types from bound Eloquent models', function (): void 
 
     File::delete($outputPath);
 });
+
+it('emits WayfinderRouteDefinition and WayfinderRoutes when routes.wayfinder is enabled', function (): void {
+    Route::get('/users', fn (): string => 'index')->name('users.index');
+    Route::get('/users/{user}', fn (User $user): string => 'show')->name('users.show');
+
+    $outputPath = sys_get_temp_dir().'/routes_wayfinder.ts';
+    config()->set('typegen.output.routes_path', $outputPath);
+    config()->set('typegen.routes.wayfinder', true);
+
+    $this->artisan('typescript:routes')->assertSuccessful();
+
+    $contents = file_get_contents($outputPath);
+
+    expect($contents)
+        ->toContain('export interface WayfinderRouteDefinition<TParams = Record<string, never>>')
+        ->toContain('export type WayfinderRoutes = {')
+        ->toContain("'users.index': WayfinderRouteDefinition;")
+        ->toContain("'users.show': WayfinderRouteDefinition<{ user: number }>;");
+
+    File::delete($outputPath);
+});

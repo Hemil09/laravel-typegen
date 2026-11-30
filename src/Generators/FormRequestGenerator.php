@@ -25,6 +25,7 @@ use PhpParser\NodeTraverser;
 use PhpParser\ParserFactory;
 use ReflectionClass;
 
+/** @internal */
 class FormRequestGenerator
 {
     public function __construct(

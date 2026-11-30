@@ -48,6 +48,7 @@ use PhpParser\NodeTraverser;
 use PhpParser\ParserFactory;
 use ReflectionClass;
 
+/** @internal */
 class ResourceGenerator
 {
     public function __construct(

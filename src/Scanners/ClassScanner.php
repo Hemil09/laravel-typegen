@@ -7,6 +7,7 @@ use Hemilrajput\TypeGen\Attributes\TypeScriptIgnore;
 use ReflectionClass;
 use Symfony\Component\Finder\Finder;
 
+/** @internal */
 class ClassScanner
 {
     /**

@@ -5,6 +5,7 @@ namespace Hemilrajput\TypeGen\Compilers;
 use Hemilrajput\TypeGen\Mappers\RuleToTypeMapper;
 use Illuminate\Validation\Rules\Enum;
 
+/** @internal */
 class ZodCompiler
 {
     public function __construct(

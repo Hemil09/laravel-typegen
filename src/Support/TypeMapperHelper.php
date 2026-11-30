@@ -6,6 +6,7 @@ namespace Hemilrajput\TypeGen\Support;
 
 use Illuminate\Support\Str;
 
+/** @internal */
 class TypeMapperHelper
 {
     public static function dbTypeToTypeScript(string $typeName): string

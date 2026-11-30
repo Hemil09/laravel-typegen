@@ -7,6 +7,7 @@ use Illuminate\Validation\Rules\File as FileRule;
 use Illuminate\Validation\Rules\In as InRule;
 use Illuminate\Validation\Rules\Password as PasswordRule;
 
+/** @internal */
 class RuleToTypeMapper
 {
     /**

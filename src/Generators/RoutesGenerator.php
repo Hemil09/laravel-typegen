@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Route as RouteFacade;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 
+/** @internal */
 class RoutesGenerator
 {
     public function __construct(protected array $config) {}
@@ -119,6 +120,26 @@ class RoutesGenerator
             ? "\n\nexport type RouteParamsMap = {\n{$routeParamsMapBody}\n};\n\ndeclare module 'ziggy-js' {\n  interface RouteList {\n{$ziggyRoutesBody}\n  }\n}"
             : "\n\nexport type RouteParamsMap = {\n{$routeParamsMapBody}\n};";
 
+        $wayfinderBlock = '';
+        if ($this->config['routes']['wayfinder'] ?? false) {
+            $wfLines = [];
+            foreach ($routeMap as $name => $params) {
+                if ($params === []) {
+                    $wfLines[] = "  '{$name}': WayfinderRouteDefinition;";
+                } else {
+                    $fields = [];
+                    foreach ($params as $paramName => $meta) {
+                        $opt = $meta['optional'] ? '?' : '';
+                        $fields[] = "{$paramName}{$opt}: {$meta['type']}";
+                    }
+                    $fieldsStr = implode('; ', $fields);
+                    $wfLines[] = "  '{$name}': WayfinderRouteDefinition<{ {$fieldsStr} }>;";
+                }
+            }
+            $wfBody = implode("\n", $wfLines);
+            $wayfinderBlock = "\n\nexport interface WayfinderRouteDefinition<TParams = Record<string, never>> {\n  url: string;\n  method: 'get' | 'post' | 'put' | 'patch' | 'delete' | 'options' | 'head';\n  params?: TParams;\n}\n\nexport type WayfinderRoutes = {\n{$wfBody}\n};";
+        }
+
         return <<<TS
 {$banner}
 export type RouteName =
@@ -126,7 +147,7 @@ export type RouteName =
 
 export type RouteParams<T extends RouteName> =
 {$routeParamsBody}
-  never;{$ziggyBlock}
+  never;{$ziggyBlock}{$wayfinderBlock}
 
 TS;
     }

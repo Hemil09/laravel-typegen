@@ -56,6 +56,16 @@ declare module 'ziggy-js' {
 
 This provides instant IntelliSense autocompletion and strict parameter checking when using Ziggy's `route()` helper in your Inertia, React, or Vue components.
 
+### Wayfinder Route Integration
+Enable `routes.wayfinder` in `config/typegen.php` (next to `ziggy`) to emit `WayfinderRouteDefinition` and `WayfinderRoutes` types for Laravel Wayfinder workflows:
+
+```php
+'routes' => [
+    'ziggy' => true,
+    'wayfinder' => true,
+],
+```
+
 ---
 
 ## CI / CD Safety Gates

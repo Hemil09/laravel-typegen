@@ -5,6 +5,7 @@ namespace Hemilrajput\TypeGen\Writers;
 use Hemilrajput\TypeGen\Support\TypeMapperHelper;
 use Illuminate\Support\Facades\File;
 
+/** @internal */
 class TypeScriptSplitWriter
 {
     public function __construct(protected array $config) {}

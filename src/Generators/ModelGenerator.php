@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use ReflectionClass;
 
+/** @internal */
 class ModelGenerator
 {
     public function __construct(

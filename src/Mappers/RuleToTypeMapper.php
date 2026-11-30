@@ -66,24 +66,63 @@ class RuleToTypeMapper
 
             [$name, $arg] = $this->parseToken($token);
 
-            if (in_array($name, ['email', 'url', 'uuid', 'ulid', 'ip', 'ipv4', 'ipv6'])) {
+            if (in_array($name, ['email', 'url', 'uuid', 'ulid', 'ip', 'ipv4', 'ipv6', 'date', 'lowercase', 'uppercase'], true)) {
                 $constraints[$name] = true;
-            } elseif (in_array($name, ['min', 'max', 'length', 'size']) && $arg !== null && is_numeric($arg)) {
+            } elseif ($name === 'integer') {
+                $constraints['int'] = true;
+            } elseif (in_array($name, ['min', 'max', 'length', 'size'], true) && $arg !== null && is_numeric($arg)) {
                 $constraints[$name] = (float) $arg;
+            } elseif ($name === 'gte' && $arg !== null && is_numeric($arg)) {
+                $constraints['min'] = (float) $arg;
+            } elseif ($name === 'lte' && $arg !== null && is_numeric($arg)) {
+                $constraints['max'] = (float) $arg;
+            } elseif (in_array($name, ['gt', 'lt'], true) && $arg !== null && is_numeric($arg)) {
+                $constraints[$name] = (float) $arg;
+            } elseif (in_array($name, ['between', 'digits_between'], true) && $arg !== null && str_contains($arg, ',')) {
+                [$minVal, $maxVal] = array_map(trim(...), explode(',', $arg, 2));
+                if (is_numeric($minVal) && is_numeric($maxVal)) {
+                    $constraints['min'] = (float) $minVal;
+                    $constraints['max'] = (float) $maxVal;
+                }
+            } elseif ($name === 'digits' && $arg !== null && is_numeric($arg)) {
+                $constraints['length'] = (float) $arg;
+            } elseif (in_array($name, ['starts_with', 'ends_with'], true) && $arg !== null && ! str_contains($arg, ',')) {
+                $constraints[$name] = $arg;
             } elseif ($name === 'regex' && $arg !== null) {
                 $constraints['regex'] = $arg;
+            } elseif ($name === 'array' && $arg !== null && $arg !== '') {
+                $keys = array_values(array_filter(array_map(trim(...), explode(',', $arg))));
+                if ($keys !== []) {
+                    $constraints['keys'] = $keys;
+                }
             }
 
             match (true) {
                 in_array($name, ['required', 'present'], true) => $required = true,
                 $name === 'nullable' => $nullable = true,
-                $name === 'sometimes' => $required = false,
-                $name === 'array' => $isArray = true,
-                in_array($name, ['string', 'email', 'url', 'uuid', 'ulid', 'ip', 'ipv4', 'ipv6', 'json', 'alpha', 'alpha_num', 'alpha_dash']) => $primitiveType ??= 'string',
-                in_array($name, ['integer', 'numeric', 'decimal']) => $primitiveType ??= 'number',
+                in_array($name, [
+                    'sometimes',
+                    'required_if',
+                    'required_unless',
+                    'required_with',
+                    'required_with_all',
+                    'required_without',
+                    'required_without_all',
+                    'prohibited',
+                    'prohibited_if',
+                    'prohibited_unless',
+                    'exclude',
+                    'exclude_if',
+                    'exclude_unless',
+                    'exclude_with',
+                    'exclude_without',
+                ], true) => $required = false,
+                in_array($name, ['array', 'list'], true) => $isArray = true,
+                in_array($name, ['string', 'email', 'url', 'uuid', 'ulid', 'ip', 'ipv4', 'ipv6', 'json', 'alpha', 'alpha_num', 'alpha_dash', 'lowercase', 'uppercase'], true) => $primitiveType ??= 'string',
+                in_array($name, ['integer', 'numeric', 'decimal'], true) => $primitiveType ??= 'number',
                 in_array($name, ['boolean', 'accepted', 'declined'], true) => $primitiveType ??= 'boolean',
-                in_array($name, ['date', 'date_format', 'before', 'after']) => $primitiveType ??= 'string',
-                in_array($name, ['file', 'image', 'mimes']) => $primitiveType ??= 'File',
+                in_array($name, ['date', 'date_format', 'before', 'after'], true) => $primitiveType ??= 'string',
+                in_array($name, ['file', 'image', 'mimes'], true) => $primitiveType ??= 'File',
                 $name === 'in' && $arg => $specificType ??= $this->inToUnion($arg),
                 $name === 'enum' && $arg => $this->handleEnumStringRule($arg, $specificType, $enumClass),
                 default => null,
@@ -92,7 +131,12 @@ class RuleToTypeMapper
 
         $type = $specificType ?? $primitiveType ?? 'unknown';
         if ($isArray) {
-            $type = "{$type}[]";
+            if (isset($constraints['keys'])) {
+                $shape = implode('; ', array_map(fn (string $k): string => "{$k}?: unknown", $constraints['keys']));
+                $type = "{ {$shape} }";
+            } else {
+                $type = "{$type}[]";
+            }
         }
 
         return [

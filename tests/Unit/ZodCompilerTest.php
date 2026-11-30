@@ -17,7 +17,7 @@ it('compiles flat rules into a Zod schema', function (): void {
     $zod = $compiler->compile($tree, 2);
 
     expect($zod)->toContain('title: z.string(),');
-    expect($zod)->toContain('age: z.number().nullish(),');
+    expect($zod)->toContain('age: z.number().int().nullish(),');
     expect($zod)->toContain('bio: z.string().nullable(),');
     expect($zod)->toContain('is_active: z.boolean().optional(),');
 });
@@ -110,7 +110,7 @@ it('compiles sometimes to .optional() and nullable to .nullish()', function (): 
     $zod = $compiler->compile($tree, 2);
 
     expect($zod)->toContain('status: z.string().optional(),');
-    expect($zod)->toContain('age: z.number().nullish(),');
+    expect($zod)->toContain('age: z.number().int().nullish(),');
 });
 it('compiles Zod string constraints', function (): void {
     $tree = (new RuleTree)->build([
@@ -133,4 +133,26 @@ it('does not attach string-only modifiers to z.enum() schemas', function (): voi
 
     expect($zod)->toContain("theme: z.enum(['light', 'dark', 'system']),")
         ->and($zod)->not->toContain('.min(');
+});
+
+it('compiles int, gt/lt, between, date, startsWith/endsWith, conditional optional, and keyed arrays', function (): void {
+    $tree = (new RuleTree)->build([
+        'count' => ['required', 'integer', 'between:1,10'],
+        'score' => ['required', 'numeric', 'gt:0', 'lt:100'],
+        'published_on' => ['required', 'date'],
+        'code' => ['required', 'string', 'starts_with:PRE_', 'ends_with:_END'],
+        'reason' => ['required_if:status,rejected', 'string'],
+        'meta' => ['required', 'array:foo,bar'],
+    ]);
+
+    $compiler = new ZodCompiler(new RuleToTypeMapper);
+    $zod = $compiler->compile($tree, 2);
+
+    expect($zod)
+        ->toContain('count: z.number().int().min(1).max(10),')
+        ->toContain('score: z.number().gt(0).lt(100),')
+        ->toContain('published_on: z.string().date(),')
+        ->toContain("code: z.string().startsWith('PRE_').endsWith('_END'),")
+        ->toContain('reason: z.string().optional(),')
+        ->toContain('meta: z.object({ foo: z.any().optional(), bar: z.any().optional() }),');
 });

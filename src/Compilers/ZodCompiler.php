@@ -79,6 +79,18 @@ class ZodCompiler
         $isNumber = $zodType === 'z.number()';
         $isArray = str_starts_with($zodType, 'z.array(');
 
+        if ($isNumber) {
+            if (isset($constraints['int'])) {
+                $zodType .= '.int()';
+            }
+            if (isset($constraints['gt'])) {
+                $zodType .= '.gt('.$constraints['gt'].')';
+            }
+            if (isset($constraints['lt'])) {
+                $zodType .= '.lt('.$constraints['lt'].')';
+            }
+        }
+
         if ($isString || $isNumber || $isArray) {
             if (isset($constraints['min'])) {
                 $zodType .= '.min('.$constraints['min'].')';
@@ -110,8 +122,17 @@ class ZodCompiler
             if (isset($constraints['ulid'])) {
                 $zodType .= '.ulid()';
             }
+            if (isset($constraints['date'])) {
+                $zodType .= '.date()';
+            }
             if (isset($constraints['ip']) || isset($constraints['ipv4']) || isset($constraints['ipv6'])) {
                 $zodType .= '.ip()';
+            }
+            if (isset($constraints['starts_with'])) {
+                $zodType .= '.startsWith(\''.addslashes((string) $constraints['starts_with']).'\')';
+            }
+            if (isset($constraints['ends_with'])) {
+                $zodType .= '.endsWith(\''.addslashes((string) $constraints['ends_with']).'\')';
             }
             if (isset($constraints['regex'])) {
                 $regex = $constraints['regex'];
@@ -142,6 +163,12 @@ class ZodCompiler
 
     protected function toZodType(string $type, array $desc = []): string
     {
+        if (isset($desc['constraints']['keys']) && is_array($desc['constraints']['keys'])) {
+            $props = array_map(fn (string $k): string => "{$k}: z.any().optional()", $desc['constraints']['keys']);
+
+            return 'z.object({ '.implode(', ', $props).' })';
+        }
+
         if (str_ends_with($type, '[]')) {
             $base = substr($type, 0, -2);
             $baseDesc = $desc;
